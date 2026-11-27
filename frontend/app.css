@@ -6,8 +6,14 @@
 
 /* The whole page is sized in rem, and 1rem is 16px on a 1920x1080 screen. It
    scales with whichever side of the screen runs out first, so a 720p TV, a 4K
-   TV and an iPad all show the same layout at their own resolution. */
-html { font-size: min(calc(100vw / 120), calc(100vh / 67.5)); }
+   TV and an iPad all show the same layout at their own resolution.
+   A browser without min() (Chrome before 79: classic Chromecasts) takes the
+   first line, which is the same on a 16:9 screen.
+
+   Those Chromecasts also predate gap in flex layouts (Chrome 84), so flex
+   rows and columns space their items with margins on all but the first;
+   gap is used in grids only. Likewise no :is(), inset or aspect-ratio. */
+html { font-size: calc(100vw / 120); font-size: min(calc(100vw / 120), calc(100vh / 67.5)); }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   background: var(--bg); color: var(--text);
@@ -22,12 +28,14 @@ body {
    at any resolution, which is the smallest that reads from across a room. */
 
 header {
-  display: flex; align-items: center; gap: 2rem;
+  display: flex; align-items: center;
   padding: 0.8rem 1.5rem; border-bottom: 1px solid var(--line);
 }
+header > * + * { margin-left: 2rem; }
 .call { font-size: 2.4rem; font-weight: 700; letter-spacing: 0.05em; }
 .meta { color: var(--dim); font-size: 1.3rem; }
-.clocks { margin-left: auto; display: flex; gap: 2.5rem; }
+.clocks { margin-left: auto; display: flex; }
+.clock + .clock { margin-left: 2.5rem; }
 .clock { text-align: right; }
 .clock .t { font-size: 2.4rem; font-weight: 600; }
 .clock .l { font-size: 1.2rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.1em; }
@@ -48,8 +56,10 @@ aside { display: grid; gap: 1rem; grid-template-rows: 1.3fr 1fr 0.8fr; min-heigh
 .panel {
   background: var(--panel); border: 1px solid var(--line); border-radius: 0.6rem;
   padding: 1rem 1.2rem; min-height: 0; overflow: hidden;
-  display: flex; flex-direction: column; gap: 0.8rem;
+  display: flex; flex-direction: column;
 }
+/* the panel's arrows are laid over it, not spaced in it */
+.panel > * + *:not(.edge) { margin-top: 0.8rem; }
 .panel h2 {
   font-size: 1.2rem; font-weight: 600; color: var(--dim);
   text-transform: uppercase; letter-spacing: 0.12em;
@@ -64,7 +74,9 @@ aside { display: grid; gap: 1rem; grid-template-rows: 1.3fr 1fr 0.8fr; min-heigh
 .stat .k { font-size: 1.2rem; color: var(--dim); }
 .good { color: var(--good); } .fair { color: var(--fair); } .poor { color: var(--poor); }
 
-.scales { display: flex; gap: 0.6rem; margin-top: auto; }
+.panel > .scales { margin-top: auto; }
+.scales { display: flex; }
+.scales > * + * { margin-left: 0.6rem; }
 .scales span {
   font-size: 1.2rem; padding: 0.2rem 0.7rem; border-radius: 0.3rem;
   border: 1px solid var(--line); color: var(--dim);
@@ -120,7 +132,9 @@ aside { display: grid; gap: 1rem; grid-template-rows: 1.3fr 1fr 0.8fr; min-heigh
 /* A card beside whatever was tapped on a map, pointing at it. */
 .card { position: absolute; z-index: 6; width: 28rem; padding: 1rem 1.2rem; border-radius: 0.6rem;
         background: var(--panel); border: 1px solid var(--line); box-shadow: 0 0.6rem 2rem rgba(0, 0, 0, 0.55);
-        display: flex; flex-direction: column; gap: 0.7rem; cursor: default; }
+        display: flex; flex-direction: column; cursor: default; }
+/* the first two children are the pointer and the close button, laid over it */
+.card > :nth-child(n+4) { margin-top: 0.7rem; }
 .card .tip { position: absolute; top: var(--tip); width: 1.2rem; height: 1.2rem; background: var(--panel);
              border: 1px solid var(--line); transform: translateY(-50%) rotate(45deg); }
 .card.right .tip { left: -0.65rem; border-right: 0; border-top: 0; }
@@ -131,25 +145,27 @@ aside { display: grid; gap: 1rem; grid-template-rows: 1.3fr 1fr 0.8fr; min-heigh
 .card .x { position: absolute; top: 0.2rem; right: 0.2rem; padding: 0.3rem 0.6rem; font-size: 2rem; line-height: 1;
            color: var(--dim); }
 /* A long name takes a second line rather than losing its end. */
-.card .nm { font-size: 2rem; font-weight: 700; line-height: 1.15; padding-right: 2rem; overflow-wrap: anywhere; }
-.card .kd { font-size: 1.3rem; color: var(--dim); overflow-wrap: anywhere; }
+.card .nm { font-size: 2rem; font-weight: 700; line-height: 1.15; padding-right: 2rem; word-break: break-word; overflow-wrap: anywhere; }
+.card .kd { font-size: 1.3rem; color: var(--dim); word-break: break-word; overflow-wrap: anywhere; }
 .card .big { font-size: 2rem; font-weight: 600; }
 .card .big span { font-size: 1.4rem; color: var(--dim); font-weight: 400; }
 .card dl { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 1.2rem; align-items: baseline; }
 .card dt { font-size: 1.2rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; white-space: nowrap; }
-.card dd { font-size: 1.5rem; overflow-wrap: anywhere; }
+.card dd { font-size: 1.5rem; word-break: break-word; overflow-wrap: anywhere; }
 .card .wide { grid-column: 1 / -1; white-space: normal; }          /* a long value under its label, not beside it */
 .card dd.wide { margin-bottom: 0.3rem; }
 .card.narrow dl { grid-template-columns: 1fr; row-gap: 0; }
 .card.narrow dd { margin-bottom: 0.45rem; }
 .card .pick { border-top: 1px solid var(--line); padding-top: 0.5rem; }
 .card .pick .nm { font-size: 1.7rem; }
-.card.tight { gap: 0.4rem; padding: 0.7rem 1rem; }
+.card.tight { padding: 0.7rem 1rem; }
+.card.tight > :nth-child(n+4) { margin-top: 0.4rem; }
 .card.tight .nm { font-size: 1.6rem; }
 .card.tight .big { font-size: 1.6rem; }
 .card.tight dl { gap: 0.15rem 1rem; }
 .card.tight dd { font-size: 1.3rem; }
-.alerts { list-style: none; display: flex; flex-direction: column; gap: 1rem; }
+.alerts { list-style: none; display: flex; flex-direction: column; }
+.alerts > * + * { margin-top: 1rem; }
 .alerts li { display: grid; grid-template-columns: 7rem 1fr; gap: 1rem; align-items: baseline; }
 .alerts .when { font-size: 1.3rem; color: var(--dim); }
 .alerts .kind { font-size: 1.2rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
@@ -157,14 +173,16 @@ aside { display: grid; gap: 1rem; grid-template-rows: 1.3fr 1fr 0.8fr; min-heigh
 .empty { color: var(--dim); font-size: 1.6rem; }
 
 /* Forecast page: any NWS alerts, three 48-hour charts, the next four periods. */
-.fc { height: 100%; display: flex; flex-direction: column; gap: 1.2rem; }
+.fc { height: 100%; display: flex; flex-direction: column; }
+.fc > * + * { margin-top: 1.2rem; }
 .nws-alert { border-left: 0.5rem solid var(--fair); background: #2a2210; padding: 0.6rem 1rem; border-radius: 0.3rem; }
 .nws-alert b { font-size: 1.8rem; color: var(--fair); margin-right: 0.8rem; }
 .nws-alert span { font-size: 1.5rem; }
 .hi { color: #f0883e; } .lo { color: #79c0ff; }
 .charts { flex: 1; display: grid; grid-template-rows: 1fr 1fr 1fr; gap: 0.6rem; min-height: 0; }
 .chart { display: flex; flex-direction: column; min-height: 0; }
-.chart .head { display: flex; gap: 1.4rem; align-items: baseline; font-size: 1.3rem; color: var(--dim); }
+.chart .head > * + * { margin-left: 1.4rem; }
+.chart .head { display: flex; align-items: baseline; font-size: 1.3rem; color: var(--dim); }
 .chart .head b { color: var(--text); font-size: 1.4rem; font-weight: 600; }
 .chart .head i { display: inline-block; width: 1.4rem; height: 0.25rem; vertical-align: middle; margin-right: 0.4rem; border-radius: 0.2rem; }
 .chart svg { flex: 1; min-height: 0; width: 100%; display: block; }
@@ -178,7 +196,8 @@ aside { display: grid; gap: 1rem; grid-template-rows: 1.3fr 1fr 0.8fr; min-heigh
 .sats { height: 100%; display: grid; grid-template-columns: minmax(0, 0.9fr) 1fr; gap: 2rem; }
 .sats .skybox { position: relative; min-height: 0; }
 .sats .sky { width: 100%; height: 100%; display: block; }
-.passes { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.passes { display: flex; flex-direction: column; min-width: 0; }
+.passes > * + * { margin-top: 0.2rem; }
 .pass { display: grid; grid-template-columns: 1.2rem 8rem 1fr auto; gap: 0.8rem; align-items: baseline;
         font-size: 1.7rem; padding: 0.45rem 0; border-top: 1px solid var(--line); }
 .pass .sat { font-weight: 700; }
@@ -199,10 +218,12 @@ aside { display: grid; gap: 1rem; grid-template-rows: 1.3fr 1fr 0.8fr; min-heigh
 .more { font-size: 1.3rem; color: var(--dim); padding-top: 0.3rem; }
 
 /* PSKReporter page: a world map with night shaded, then a row per band. */
-.psk { height: 100%; display: flex; flex-direction: column; gap: 1rem; }
+.psk { height: 100%; display: flex; flex-direction: column; }
+.psk > * + * { margin-top: 1rem; }
 .mapbox { position: relative; flex: 1; min-height: 0; }
-.mapbox canvas, .mapbox svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.legend { display: flex; gap: 2rem; font-size: 1.4rem; color: var(--dim); }
+.mapbox canvas, .mapbox svg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; }
+.legend { display: flex; font-size: 1.4rem; color: var(--dim); }
+.legend > * + * { margin-left: 2rem; }
 .legend i { display: inline-block; width: 1rem; height: 1rem; border-radius: 50%; margin-right: 0.5rem; vertical-align: -0.1rem; }
 .bandrow { display: grid; gap: 0.8rem; }
 .bandrow > div { border-top: 2px solid var(--line); padding-top: 0.4rem; min-width: 0; }
@@ -211,10 +232,11 @@ aside { display: grid; gap: 1rem; grid-template-rows: 1.3fr 1fr 0.8fr; min-heigh
 .bandrow .far { font-size: 1.3rem; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* APRS and aircraft pages: the street map beside a list. */
-.aprs { height: 100%; display: flex; flex-direction: column; gap: 1rem; }
+.aprs { height: 100%; display: flex; flex-direction: column; }
+.aprs > * + * { margin-top: 1rem; }
 .mapgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 1.6rem; }
 .streetmap { background: #111b21; border-radius: 0.4rem; overflow: hidden; }
-.streetmap .gl { position: absolute; inset: 0; }
+.streetmap .gl { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 .mapcredit { position: absolute; right: 0.4rem; bottom: 0.3rem; font-size: 1.2rem; color: var(--dim); }
 .station { display: grid; grid-template-columns: 2rem 1fr auto; gap: 0 0.8rem; padding: 0.4rem 0; border-top: 1px solid var(--line); align-items: baseline; }
 .station .call { font-size: 1.6rem; font-weight: 700; }
@@ -225,16 +247,17 @@ aside { display: grid; gap: 1rem; grid-template-rows: 1.3fr 1fr 0.8fr; min-heigh
 .plane .alt { font-size: 1.6rem; text-align: right; white-space: nowrap; }
 .plane .sub { font-size: 1.3rem; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plane .d { font-size: 1.3rem; color: var(--dim); text-align: right; white-space: nowrap; }
-:is(.spots, .passes) .chosen { box-shadow: inset 0.3rem 0 0 var(--accent); padding-left: 0.8rem; }
+.spots .chosen, .passes .chosen { box-shadow: inset 0.3rem 0 0 var(--accent); padding-left: 0.8rem; }
 .legend { flex-wrap: wrap; }
 .streetmap.ships { flex: 1; min-height: 0; }
 .legend svg { width: 1.4rem; height: 1.4rem; vertical-align: -0.25rem; }
 .station > svg { width: 1.6rem; height: 1.6rem; align-self: center; }
 
-.dots { display: flex; gap: 0.6rem; justify-content: center; padding: 0.3rem 0 0.8rem; min-height: 1.6rem; }
+.dots { display: flex; justify-content: center; padding: 0.3rem 0 0.8rem; min-height: 1.6rem; }
 .dots i { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--line); cursor: pointer;
           /* a bigger target than the dot itself, for fingers */
           box-sizing: content-box; padding: 0.5rem; margin: -0.5rem; background-clip: content-box; }
+.dots i + i { margin-left: 0.1rem; }   /* 0.6rem apart, less the -0.5rem above */
 .dots i.on { background: var(--accent); }
 .credit {
   position: fixed; right: 1.5rem; bottom: 0.5rem;

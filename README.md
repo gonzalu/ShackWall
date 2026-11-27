@@ -252,6 +252,17 @@ matter how many screens are open, and any API keys stay on the server.
 
 The page scales itself to the screen: 720p, 1080p and 4K TVs, and tablets.
 
+### Old Chromecasts
+
+A classic Chromecast (the 2nd-gen "anchovy", for one) shows a cast page in a
+browser from about 2019, older than Chrome 80, and it never updates. One piece
+of newer JavaScript, such as `??` or `?.`, stops the whole script there: the
+page shows its frame and no data. So `frontend/app.js` and `app.css` keep to
+what Chrome 75 understands: no `??`, `?.`, `||=` or numeric separators, no
+`:is()`, `inset` or `aspect-ratio`, and no `gap` in flex layouts (grids are
+fine). The street maps on the APRS, aircraft and ships pages need a newer
+browser; without one they fall back to a plain background.
+
 ## Inspiration
 
 Inspired by LB0FI's video

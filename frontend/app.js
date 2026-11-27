@@ -1,8 +1,8 @@
 // ShackWall display. Reads /api/state from the backend; never talks to a data
 // provider directly, so any number of screens cost the providers nothing extra.
 
-const POLL_MS = 30_000;
-const PAGE_MS = 20_000;            // how long each feature page stays up
+const POLL_MS = 30000;
+const PAGE_MS = 20000;            // how long each feature page stays up
 
 let state = null;
 let firstBuild = null;
@@ -11,6 +11,26 @@ let firstBuild = null;
 let clockOffsetMs = 0;
 
 const $ = id => document.getElementById(id);
+
+// Classic Chromecasts run a browser from about 2019 (older than Chrome 80), and
+// a single newer piece of syntax there stops the whole script from loading.
+// So no nullish coalescing or optional chaining here: orIf(v, d) stands in for
+// the first (it keeps 0 and '', unlike ||), and the second is written
+// out as guards. The two newer built-ins it uses are filled in if missing.
+const orIf = (v, d) => v == null ? d : v;
+if (!Object.fromEntries) Object.fromEntries = pairs => {
+  const o = {};
+  for (const [k, v] of pairs) o[k] = v;
+  return o;
+};
+if (!Array.prototype.flatMap) Object.defineProperty(Array.prototype, 'flatMap', {
+  configurable: true, writable: true,
+  value(fn, self) {
+    const out = [];
+    this.forEach((x, i, all) => { const r = fn.call(self, x, i, all); if (Array.isArray(r)) out.push(...r); else out.push(r); });
+    return out;
+  },
+});
 
 // Much of the state is text from outside: callsigns and comments sent over the
 // air, names crews type into their ships' AIS, park names, forecasts. Any of it
@@ -45,7 +65,7 @@ function ago(seconds) {
 
 function set(id, value, cls) {
   const el = $(id);
-  el.innerHTML = value ?? '—';
+  el.innerHTML = orIf(value, '—');
   el.className = 'v' + (cls ? ' ' + cls : '');
 }
 
@@ -66,7 +86,7 @@ function renderStation(s) {
 function renderSpaceWeather(sw) {
   set('sfi', sw.sfi);
   set('ssn', sw.ssn);
-  set('kp', sw.kp?.toFixed(sw.kp % 1 ? 1 : 0), sw.kp != null && kpClass(sw.kp));
+  set('kp', sw.kp == null ? undefined : sw.kp.toFixed(sw.kp % 1 ? 1 : 0), sw.kp != null && kpClass(sw.kp));
   set('a', sw.a);
   set('xray', sw.xray, xrayClass(sw.xray));
   set('wind', sw.wind_kms);
@@ -87,7 +107,7 @@ function renderBands(b, sunElevation) {
   // HAMQSL gives a day and a night call; the one for now is the one for
   // whether the sun is up at the station.
   const now = sunElevation > 0 ? 'day' : 'night';
-  const cond = c => ['good', 'fair', 'poor'].includes(c?.toLowerCase()) ? c.toLowerCase() : '';
+  const cond = c => c != null && ['good', 'fair', 'poor'].includes(c.toLowerCase()) ? c.toLowerCase() : '';
   const age = b.updated ? state.server_time - b.updated : null;
   // Fetched hourly, so two missed fetches before it's worth pointing out.
   const stale = age == null || age > 7200;
@@ -95,11 +115,11 @@ function renderBands(b, sunElevation) {
   src.innerHTML = [b.noise && `Noise ${b.noise}`, 'HAMQSL.com', stale && (age == null ? 'waiting' : ago(age))]
     .filter(Boolean).join(' · ');
   src.className = 'age' + (stale ? ' stale' : '');
-  if (!b.bands?.length) return;
+  if (!(b.bands && b.bands.length)) return;
   $('bands').innerHTML = '<div></div>' + ['day', 'night'].map(t =>
     `<div class="h${t === now ? ' now' : ''}">${t}</div>`).join('') +
     b.bands.map(band => `<div>${band.name.replace('m-', '–')}</div>` + ['day', 'night'].map(t =>
-      `<div class="c ${cond(band[t])}${t === now ? '' : ' later'}">${band[t] ?? '—'}</div>`).join('')).join('');
+      `<div class="c ${cond(band[t])}${t === now ? '' : ' later'}">${orIf(band[t], '—')}</div>`).join('')).join('');
 }
 
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -126,7 +146,7 @@ function renderWeather(w) {
     $('wx-now').innerHTML = `<b>${round(n.temp_f)}°</b>` +
       (n.text ? `<span class="sky">${n.text}</span>` : '') + (n.text && wind ? '<span class="sep">·</span>' : '') +
       (wind ? `<span>${wind}</span>` : '');
-  } else if (w.errors?.now || w.errors?.location || w.errors?.point) {
+  } else if (w.errors && (w.errors.now || w.errors.location || w.errors.point)) {
     $('wx-now').textContent = 'No observation';
   }
   const o = w.outlook;
@@ -248,11 +268,11 @@ function passDetails(p, nowMs) {
   const live = ms(p.aos) <= nowMs;
   const sat = (state.satellites.satellites || []).find(s => s.norad === p.norad);
   const mhz = f => f == null ? '—' : f.toFixed(3);
-  const freqs = (sat?.frequencies || []).slice(0, 3).map(f => [f.description || f.mode,
+  const freqs = (sat && sat.frequencies || []).slice(0, 3).map(f => [f.description || f.mode,
     `↑${mhz(f.uplink_mhz)} ↓${mhz(f.downlink_mhz)}&nbsp;MHz · ${f.mode}${f.inverting ? ' · inverting' : ''}`, true]);
-  const more = (sat?.frequencies?.length || 0) - freqs.length;
-  const now = live && p.track?.reduce((a, b) => Math.abs(ms(b[0]) - nowMs) < Math.abs(ms(a[0]) - nowMs) ? b : a);
-  const epoch = sat?.epoch && Math.round(state.server_time - new Date(sat.epoch + 'Z').getTime() / 1000);
+  const more = (sat && sat.frequencies && sat.frequencies.length || 0) - freqs.length;
+  const now = live && p.track && p.track.reduce((a, b) => Math.abs(ms(b[0]) - nowMs) < Math.abs(ms(a[0]) - nowMs) ? b : a);
+  const epoch = sat && sat.epoch && Math.round(state.server_time - new Date(sat.epoch + 'Z').getTime() / 1000);
   return {
     name: p.name,
     sub: live ? `Up now · ${mins(ms(p.los) - nowMs)} min left`
@@ -353,7 +373,7 @@ const potaFreq = s => s.khz.toFixed(1).replace(/\.0$/, '');
 function potaDetails(s) {
   const age = Math.max(0, Math.round(state.server_time - new Date(s.time).getTime() / 1000));
   // A spotter ending -# is a Reverse Beacon Network skimmer, not a person.
-  const by = s.spotter?.endsWith('-#') ? `${s.spotter.slice(0, -2)} skimmer` : s.spotter;
+  const by = s.spotter && s.spotter.endsWith('-#') ? `${s.spotter.slice(0, -2)} skimmer` : s.spotter;
   return {
     name: s.activator,
     sub: [s.reference, s.location].filter(Boolean).join(' · '),
@@ -424,7 +444,7 @@ function worldMap(box, points, nowMs) {
   svg.innerHTML = g;
   // A tap picks a grid square: every band and both ways at once.
   const squares = {};
-  for (const p of points) if (p.square) (squares[p.square] ||= []).push(p);
+  for (const p of points) if (p.square) (squares[p.square] || (squares[p.square] = [])).push(p);
   hits = { box, rem, items: Object.entries(squares).map(([sq, ps]) => {
     const [x, y] = fwd(ps[0].lat, ps[0].lon);
     return ps[0].lat <= top && ps[0].lat >= bottom && { x, y, id: sq, name: sq,
@@ -453,7 +473,7 @@ function pskDetails(sq, ps) {
     big: `${reports(n)} <span>last&nbsp;${state.psk.window_min}&nbsp;min</span>`,
     rows: [out.bands && [`${me} heard there`, out.bands, true], out.calls && ['Heard by', out.calls, true],
            inn.bands && [`Heard in ${me}`, inn.bands, true], inn.calls && ['Heard from', inn.calls, true],
-           ps.some(p => p.modes?.length) && ['Modes', [...new Set(ps.flatMap(p => p.modes || []))].join(', ')],
+           ps.some(p => p.modes && p.modes.length) && ['Modes', [...new Set(ps.flatMap(p => p.modes || []))].join(', ')],
            best != null && ['Best report', `${best > 0 ? '+' : ''}${best} dB`],
            ['Last report', heard < 90 ? `${heard} s ago` : ago(heard)]].filter(Boolean),
   };
@@ -545,7 +565,7 @@ async function startStreetMap(onReady) {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('the map did not load')), 30000);
       map.once('load', () => { clearTimeout(timer); resolve(); });
-      map.once('error', e => { clearTimeout(timer); reject(new Error(e?.error?.message || 'tiles unavailable')); });
+      map.once('error', e => { clearTimeout(timer); reject(new Error(e && e.error && e.error.message || 'tiles unavailable')); });
     });
     for (const layer of map.getStyle().layers) {
       if (LIVE_HIDE.includes(layer.id)) map.setLayoutProperty(layer.id, 'visibility', 'none');
@@ -694,7 +714,7 @@ const SQUAWK = { 7500: 'hijack', 7600: 'radio failure', 7700: 'emergency' };
 
 // What a plane's card says about it.
 function planeDetails(p) {
-  const airport = (code, city) => code ? [code, city?.replace(/\/$/, '')].filter(Boolean).join(' · ') : '—';
+  const airport = (code, city) => code ? [code, city && city.replace(/\/$/, '')].filter(Boolean).join(' · ') : '—';
   const rate = p.baro_rate == null || Math.abs(p.baro_rate) <= 300 ? 'Level'
     : `${p.baro_rate > 0 ? 'Climbing' : 'Descending'} ${Math.abs(p.baro_rate).toLocaleString()} ft/min`;
   const speed = p.gs != null ? `${Math.round(p.gs)}&nbsp;kn` : '';
@@ -749,7 +769,7 @@ const SHIP_LABEL = { cargo: 'Cargo ship', tanker: 'Tanker', passenger: 'Passenge
 function shipDetails(s) {
   const mi = km => km < 10 ? (km / KM_PER_MI).toFixed(1) : Math.round(km / KM_PER_MI);
   const heard = Math.max(0, Math.round(state.server_time - s.heard));
-  const course = s.heading ?? s.cog;
+  const course = orIf(s.heading, s.cog);
   return {
     name: s.name || `MMSI ${s.mmsi}`,
     sub: [SHIP_LABEL[s.kind], s.length_m && `${s.length_m} m long`].filter(Boolean).join(' · '),
@@ -789,7 +809,7 @@ function drawShips(box, ships) {
     g += `<polyline points="${s.trail.map(([la, lo]) => project(la, lo).join(',')).join(' ')}" fill="none" stroke="${SHIP_KIND[s.kind].colour}" stroke-width="2" opacity="0.5"/>`;
   for (const s of [...ships].sort((a, b) => underWay(a) - underWay(b))) {
     const [x, y] = project(s.lat, s.lon);
-    if (inside(x, y)) g += shipIcon(x, y, s.heading ?? s.cog ?? 0, 0.6 * rem, SHIP_KIND[s.kind].colour, !underWay(s));
+    if (inside(x, y)) g += shipIcon(x, y, orIf(orIf(s.heading, s.cog), 0), 0.6 * rem, SHIP_KIND[s.kind].colour, !underWay(s));
   }
   // Names, ships under way first and big before small; a name that would
   // land on another is left off.
@@ -820,7 +840,7 @@ function drawShips(box, ships) {
  * rotation waits while a card is open, and starts again when it's closed or
  * after CHOSEN_MS with nobody touching it, so a screen left alone goes back
  * to cycling. */
-const CHOSEN_MS = 45_000;
+const CHOSEN_MS = 45000;
 let hits = null;          // what the map just drew, and where: { box, rem, items: [{ x, y, id, name, sub }] }
 let chosen = null;        // { page, ids, total }: one id for its details, more for a list to pick from
 let chosenTimer = null;
@@ -860,11 +880,12 @@ function unchoose(redraw = true) {
 // Ring what's chosen and put its card beside it, on the side with room.
 function drawChosen(details) {
   const { box, rem, items } = hits;
-  box.querySelector('.card')?.remove();
+  const old = box.querySelector('.card');
+  if (old) old.remove();
   if (!chosen || chosen.page !== pageName()) return;
   const picked = chosen.ids.map(id => items.find(h => h.id === id)).filter(Boolean);
   if (!picked.length) { unchoose(false); return; }    // gone from the map
-  for (const row of $('feature-body').querySelectorAll(':is(.spots, .passes) [data-id]'))
+  for (const row of $('feature-body').querySelectorAll('.spots [data-id], .passes [data-id]'))
     row.classList.toggle('chosen', picked.some(h => h.id === row.dataset.id));
   const svg = box.querySelector('svg');
   for (const h of picked) svg.insertAdjacentHTML('beforeend',
@@ -917,7 +938,8 @@ function drawChosen(details) {
 
 // Keep as many rows as fit in a list, then say how many more there are.
 function fitList(list, total) {
-  list.querySelector('.more')?.remove();     // from an earlier fit of this list
+  const old = list.querySelector('.more');    // from an earlier fit of this list
+  if (old) old.remove();
   const rows = [...list.children];
   const bottom = () => list.getBoundingClientRect().bottom;
   while (rows.length && rows[rows.length - 1].getBoundingClientRect().bottom > bottom()) rows.pop().remove();
@@ -936,7 +958,7 @@ function fitList(list, total) {
 const PAGES = [
   function forecast() {
     const w = state.weather, tz = state.station.timezone;
-    const hourly = w.outlook?.hourly || [], periods = w.forecast || [];
+    const hourly = w.outlook && w.outlook.hourly || [], periods = w.forecast || [];
     const credit = 'Data: US National Weather Service';
     const title = ['Forecast', state.station.city].filter(Boolean).join(' · ');
     if (!hourly.length) return { title, credit, body: '<div class="empty">Waiting for the forecast.</div>' };
@@ -981,12 +1003,12 @@ const PAGES = [
       : new Date(p.aos).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: tz });
     // The first voice frequency pair: what you'd set the radio to.
     const radio = p => {
-      const f = freqs[p.norad]?.[0];
-      return f ? ` · ${f.mode} ↑${f.uplink_mhz?.toFixed(3) ?? '—'} ↓${f.downlink_mhz.toFixed(3)}` : '';
+      const f = freqs[p.norad] && freqs[p.norad][0];
+      return f ? ` · ${f.mode} ↑${f.uplink_mhz == null ? '—' : f.uplink_mhz.toFixed(3)} ↓${f.downlink_mhz.toFixed(3)}` : '';
     };
     const plotted = upcoming.slice(0, 3);
     // A pass tapped in the list joins the three on the plot.
-    const extra = chosen?.page === 'satellites' ? upcoming.filter(p => !plotted.includes(p) && chosen.ids.includes(passId(p))) : [];
+    const extra = chosen && chosen.page === 'satellites' ? upcoming.filter(p => !plotted.includes(p) && chosen.ids.includes(passId(p))) : [];
     const body = `<div class="sats"><div class="skybox"><svg class="sky"></svg></div><div class="passes">` +
       upcoming.slice(0, 7).map((p, n) => `<div class="pass" data-id="${passId(p)}"><span>${n < 3 ? `<i style="background:${SERIES[n]}"></i>` : ''}</span>
         <span class="sat">${p.name}</span><span class="${live(p) ? 'up' : ''}">${when(p)}</span><span>${Math.round(p.max_el)}°</span>
@@ -1018,7 +1040,7 @@ const PAGES = [
     const p = state.psk, sq = p.square || '';
     const title = `Band activity · ${sq} on PSKReporter`;
     const credit = 'Reports: PSKReporter, via mqtt.pskreporter.info (M0LTE) · Map: Natural Earth';
-    if (!p.bands?.length) return { title, credit, body: `<div class="empty">Listening for reports to and from ${sq || 'your grid square'}…</div>` };
+    if (!(p.bands && p.bands.length)) return { title, credit, body: `<div class="empty">Listening for reports to and from ${sq || 'your grid square'}…</div>` };
     const mi = km => Math.round(km / KM_PER_MI).toLocaleString();
     // 1,695 reports fit a narrow column as 1.7k.
     const count = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n;
@@ -1087,7 +1109,7 @@ const PAGES = [
   }, {
     // Only with a receiver to read from (AIRCRAFT_URL), and refreshed more
     // often while it's up: aircraft cover a few miles in a normal poll.
-    available: () => state && !state.aircraft?.disabled,
+    available: () => state && !(state.aircraft && state.aircraft.disabled),
     poll_ms: 5000,
   }),
   Object.assign(function ships() {
@@ -1109,7 +1131,7 @@ const PAGES = [
       drawShips(el.querySelector('.streetmap'), ships);
     };
     return { title, body, credit, draw };
-  }, { available: () => state && !state.ships?.disabled }),
+  }, { available: () => state && !(state.ships && state.ships.disabled) }),
   function alerts() {
     const list = state.spaceweather.alerts || [];
     const body = list.length
@@ -1199,7 +1221,7 @@ function tap(e) {
   }
   const side = edgeAt(e.clientX);
   if (side) { goTo(page + side); return; }
-  const row = e.target.closest(':is(.spots, .passes) [data-id]');     // a row of the list beside the map
+  const row = e.target.closest('.spots [data-id], .passes [data-id]');     // a row of the list beside the map
   if (row) { choose([row.dataset.id]); return; }
   const found = hitsAt(e.clientX, e.clientY);
   if (found.length) choose(found);
@@ -1214,7 +1236,7 @@ function showEdges(e) {
   clearTimeout(shownTimer);
   shownTimer = setTimeout(() => f.classList.remove('touched'), 3000);
   if (e.pointerType === 'mouse')
-    f.classList.toggle('pointing', !!edgeAt(e.clientX) || !!e.target.closest('.card .x, .card .pick, :is(.spots, .passes) [data-id]') ||
+    f.classList.toggle('pointing', !!edgeAt(e.clientX) || !!e.target.closest('.card .x, .card .pick, .spots [data-id], .passes [data-id]') ||
       (!e.target.closest('.card') && hitsAt(e.clientX, e.clientY).length > 0));
 }
 
@@ -1271,7 +1293,7 @@ let pollTimer = null;
 function schedulePoll() {
   clearTimeout(pollTimer);
   const pages = activePages(), showing = pages[page % pages.length];
-  pollTimer = setTimeout(async () => { await poll(); schedulePoll(); }, chosen ? 5000 : showing?.poll_ms || POLL_MS);
+  pollTimer = setTimeout(async () => { await poll(); schedulePoll(); }, chosen ? 5000 : showing && showing.poll_ms || POLL_MS);
 }
 
 setInterval(tickClocks, 1000);
